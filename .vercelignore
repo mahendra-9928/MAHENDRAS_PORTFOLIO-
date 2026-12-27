@@ -1,0 +1,6 @@
+.env*
+.portfolio-local
+*.tsbuildinfo
+tests
+node_modules
+.next

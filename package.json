@@ -1,0 +1,30 @@
+{
+  "name": "mahendra-portfolio",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "next build --webpack",
+    "dev": "next dev --webpack",
+    "start": "next start",
+    "check": "tsc --noEmit",
+    "test": "node tests/portfolio.cjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "3.0.1",
+    "lucide-react": "1.31.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  }
+}
