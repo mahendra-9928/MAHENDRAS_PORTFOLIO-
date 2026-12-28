@@ -1,4 +1,4 @@
-import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
+import { get, head, put, BlobPreconditionFailedError } from "@vercel/blob";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
@@ -32,13 +32,13 @@ export async function read(key: string): Promise<Stored | null> {
   const result = await get(prefix + key, {
     access: "private",
     useCache: false,
+    headers: { "Accept-Encoding": "identity", "Cache-Control": "no-cache" },
   });
   if (!result) return null;
   if (result.statusCode !== 200) throw new Error("Unexpected storage status.");
-  return {
-    data: Buffer.from(await new Response(result.stream).arrayBuffer()),
-    etag: result.blob.etag,
-  };
+  const data = Buffer.from(await new Response(result.stream).arrayBuffer());
+  // The internal version represents the exact bytes the editor read.
+  return { data, etag: createHash("sha256").update(data).digest("hex") };
 }
 export class StaleVersion extends Error {}
 // Undefined means unconditional overwrite. Null means create once. A string is a conditional write.
@@ -73,16 +73,37 @@ export async function write(
     }
     return;
   }
-  try {
-    await put(prefix + key, data, {
+  const upload = (ifMatch?: string) =>
+    put(prefix + key, data, {
       access: "private",
       contentType: mime,
       addRandomSuffix: false,
       allowOverwrite: etag !== null,
-      ...(etag ? { ifMatch: etag } : {}),
+      ...(ifMatch ? { ifMatch } : {}),
     });
+  if (typeof etag === "string") {
+    // Fetch the write token BEFORE rechecking the bytes. A later racing
+    // write will fail ifMatch. Never overwrite unconditionally on conflict.
+    const meta = await head(prefix + key);
+    const token = meta.etag?.trim();
+    if (!token || token === "*") throw new Error("Missing storage version.");
+    const current = await read(key);
+    if (current?.etag !== etag) throw new StaleVersion();
+    const raw = token.replace(/^(?:W\/)?"([^"]+)"$/, "$1");
+    for (const candidate of new Set([token, raw])) {
+      if (!candidate || candidate === "*") continue;
+      try {
+        await upload(candidate);
+        return;
+      } catch (e) {
+        if (!(e instanceof BlobPreconditionFailedError)) throw e;
+      }
+    }
+    throw new StaleVersion();
+  }
+  try {
+    await upload();
   } catch (e) {
-    if (e instanceof BlobPreconditionFailedError) throw new StaleVersion();
     if (etag === null && (await read(key))) throw new StaleVersion();
     throw e;
   }
